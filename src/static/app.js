@@ -3,6 +3,117 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  const signupContainer = document.getElementById("signup-container");
+  const userIconBtn = document.getElementById("user-icon-btn");
+  const userDropdown = document.getElementById("user-dropdown");
+  const loginBtn = document.getElementById("login-btn");
+  const logoutBtn = document.getElementById("logout-btn");
+  const loggedInUser = document.getElementById("logged-in-user");
+  const loginModal = document.getElementById("login-modal");
+  const loginForm = document.getElementById("login-form");
+  const cancelLogin = document.getElementById("cancel-login");
+  const loginError = document.getElementById("login-error");
+  const teacherName = document.getElementById("teacher-name");
+
+  let isTeacher = false;
+
+  // Toggle user dropdown
+  userIconBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    userDropdown.classList.toggle("hidden");
+  });
+
+  // Close dropdown when clicking outside
+  document.addEventListener("click", () => {
+    userDropdown.classList.add("hidden");
+  });
+
+  // Open login modal
+  loginBtn.addEventListener("click", () => {
+    userDropdown.classList.add("hidden");
+    loginModal.classList.remove("hidden");
+    document.getElementById("username").focus();
+  });
+
+  // Close login modal
+  cancelLogin.addEventListener("click", closeLoginModal);
+  loginModal.addEventListener("click", (e) => {
+    if (e.target === loginModal) closeLoginModal();
+  });
+
+  function closeLoginModal() {
+    loginModal.classList.add("hidden");
+    loginForm.reset();
+    loginError.classList.add("hidden");
+  }
+
+  // Handle login form submission
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("login-password").value;
+
+    try {
+      const response = await fetch(
+        `/login?username=${encodeURIComponent(username)}&password=${encodeURIComponent(password)}`,
+        { method: "POST" }
+      );
+      const result = await response.json();
+
+      if (response.ok) {
+        closeLoginModal();
+        setAuthState(true, result.username);
+        fetchActivities();
+      } else {
+        loginError.textContent = result.detail || "Login failed";
+        loginError.classList.remove("hidden");
+      }
+    } catch (err) {
+      loginError.textContent = "Login request failed. Please try again.";
+      loginError.classList.remove("hidden");
+    }
+  });
+
+  // Handle logout
+  logoutBtn.addEventListener("click", async () => {
+    userDropdown.classList.add("hidden");
+    try {
+      await fetch("/logout", { method: "POST" });
+    } catch (err) {
+      console.error("Logout error:", err);
+    }
+    setAuthState(false, null);
+    fetchActivities();
+  });
+
+  function setAuthState(authenticated, username) {
+    isTeacher = authenticated;
+    if (authenticated) {
+      loggedInUser.textContent = `Logged in as ${username}`;
+      loggedInUser.classList.remove("hidden");
+      loginBtn.classList.add("hidden");
+      logoutBtn.classList.remove("hidden");
+      signupContainer.classList.remove("hidden");
+      if (teacherName) teacherName.textContent = username;
+    } else {
+      loggedInUser.textContent = "";
+      loggedInUser.classList.add("hidden");
+      loginBtn.classList.remove("hidden");
+      logoutBtn.classList.add("hidden");
+      signupContainer.classList.add("hidden");
+    }
+  }
+
+  // Check current auth state on page load
+  async function checkAuthState() {
+    try {
+      const response = await fetch("/me");
+      const data = await response.json();
+      setAuthState(data.authenticated, data.username || null);
+    } catch (err) {
+      setAuthState(false, null);
+    }
+  }
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -30,7 +141,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${isTeacher ? `<button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button>` : ""}</li>`
                   )
                   .join("")}
               </ul>
@@ -155,6 +266,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // Initialize app
-  fetchActivities();
+  // Initialize app: check auth state, then load activities
+  checkAuthState().then(() => fetchActivities());
 });
