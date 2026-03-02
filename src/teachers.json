@@ -1,0 +1,6 @@
+{
+  "teachers": [
+    { "username": "mrsmith", "password": "teach123" },
+    { "username": "msjones", "password": "school456" }
+  ]
+}

@@ -5,10 +5,13 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, Response, Cookie
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+from typing import Optional
 import os
+import json
+import secrets
 from pathlib import Path
 
 app = FastAPI(title="Mergington High School API",
@@ -16,6 +19,55 @@ app = FastAPI(title="Mergington High School API",
 
 # Mount the static files directory
 current_dir = Path(__file__).parent
+
+# In-memory session store: token -> username
+sessions: dict[str, str] = {}
+
+
+def get_current_teacher(session_token: Optional[str] = Cookie(None)) -> str:
+    """Dependency that requires a valid teacher session."""
+    if session_token is None or session_token not in sessions:
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated. Only teachers can perform this action."
+        )
+    return sessions[session_token]
+
+
+@app.post("/login")
+def login(response: Response, username: str, password: str):
+    """Authenticate a teacher and create a session."""
+    teachers_file = current_dir / "teachers.json"
+    with open(teachers_file) as f:
+        data = json.load(f)
+
+    for teacher in data["teachers"]:
+        if teacher["username"] == username and teacher["password"] == password:
+            token = secrets.token_hex(32)
+            sessions[token] = username
+            response.set_cookie(key="session_token", value=token, httponly=True, samesite="lax")
+            return {"message": "Logged in successfully", "username": username}
+
+    raise HTTPException(status_code=401, detail="Invalid username or password")
+
+
+@app.post("/logout")
+def logout(response: Response, session_token: Optional[str] = Cookie(None)):
+    """Log out the current teacher."""
+    if session_token and session_token in sessions:
+        del sessions[session_token]
+    response.delete_cookie(key="session_token")
+    return {"message": "Logged out successfully"}
+
+
+@app.get("/me")
+def get_current_user(session_token: Optional[str] = Cookie(None)):
+    """Return the currently authenticated user, if any."""
+    if session_token and session_token in sessions:
+        return {"username": sessions[session_token], "authenticated": True}
+    return {"authenticated": False}
+
+
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
 
@@ -89,8 +141,8 @@ def get_activities():
 
 
 @app.post("/activities/{activity_name}/signup")
-def signup_for_activity(activity_name: str, email: str):
-    """Sign up a student for an activity"""
+def signup_for_activity(activity_name: str, email: str, teacher: str = Depends(get_current_teacher)):
+    """Sign up a student for an activity (requires teacher login)"""
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
@@ -111,8 +163,8 @@ def signup_for_activity(activity_name: str, email: str):
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
-    """Unregister a student from an activity"""
+def unregister_from_activity(activity_name: str, email: str, teacher: str = Depends(get_current_teacher)):
+    """Unregister a student from an activity (requires teacher login)"""
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
